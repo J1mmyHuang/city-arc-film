@@ -90,6 +90,32 @@ def read_pipe(args):
         need(proc.wait() == 0, 'video decode failed')
 
 
+def check_audio_interval(audio, video, samples, count, fps):
+    """Compare presentation time and decoded coverage, excluding one bounded AAC tail."""
+    expected = count / float(fps)
+    tolerance = max(.05, 1 / float(fps))
+    offset = float(audio.get('start_time', 0)) - float(video.get('start_time', 0))
+    need(abs(offset) <= min(.05, 1 / float(fps)), 'export: audio start mismatch')
+
+    decoded = samples / 24000
+    playback = decoded
+    if 'duration_ts' in audio and 'time_base' in audio:
+        playback = float(int(audio['duration_ts']) * Fraction(audio['time_base']))
+    elif 'duration' in audio:
+        playback = float(audio['duration'])
+    need(abs(playback - expected) <= tolerance and
+         abs(offset + playback - expected) <= tolerance,
+         'export: audio playback duration mismatch')
+
+    # MP4 can present only part of the final 1024-sample AAC frame. Never
+    # excuse missing decoded samples or a genuinely short/long presentation.
+    if audio.get('codec_name') == 'aac' and int(audio.get('sample_rate', 0)) > 0:
+        padding = decoded - playback
+        if 0 < padding <= 1024 / int(audio['sample_rate']) + 2 / 24000:
+            decoded = playback
+    need(abs(decoded - expected) <= tolerance, 'export: audio decoded duration mismatch')
+
+
 def audit(film, path):
     local_video(path)
     streams = probe(path)
@@ -125,7 +151,7 @@ def audit(film, path):
     warnings = [f"{m['id']}: review possible hold" for m in motion
                 if m['longest_quiet_pairs'] >= float(fps) / 2]
     if audio:
-        # Check the actual audio sample count; stream durations may be absent or rounded.
+        # Decode even when a nominal duration is available; it cannot prove coverage.
         audio_args = [*FF, *LOCAL, '-i', str(path.resolve()), '-map', '0:a:0',
                       '-ar', '24000', '-ac', '1', '-f', 's16le', 'pipe:1']
         samples = 0
@@ -134,20 +160,75 @@ def audit(film, path):
             for chunk in iter(lambda: pipe.read(65536), b''):
                 samples += len(chunk) // 2
                 audible |= any(chunk)
-        need(abs(samples / 24000 - count / float(fps)) <= max(.05, 1 / float(fps)),
-             'export: audio duration mismatch')
+        check_audio_interval(audio, video, samples, count, fps)
         if not audible:
             warnings.append('all audio samples are zero')
     return dict(decoded_frames=count, fps=str(fps), audio=bool(audio), motion=motion,
                 warnings=warnings, human_review_required=True)
 
 
-def feed_shot(shot, root, film, stdin):
+# A raw YUV pipe has no color metadata. Preserve one common SDR interpretation;
+# normalize sample range before concatenation, never infer a matrix from dimensions.
+TAGS = {'color_space': 'colorspace', 'color_primaries': 'color_primaries',
+        'color_transfer': 'color_trc'}
+SDR = {'bt709', 'smpte170m', 'bt470bg'}
+
+
+def color_tags(stream):
+    tags = {}
+    for field in TAGS:
+        value = stream.get(field)
+        if value in (None, 'unknown', 'unspecified'):
+            continue
+        need(value in SDR or (field == 'color_transfer' and value == 'iec61966-2-1'),
+             f'unsupported color metadata: {field}={value}; normalize to SDR first')
+        tags[field] = value
+    return tags
+
+
+def sources(film, root):
+    streams = {}
+    profile = None
+    for shot in film['shots']:
+        path = root / shot['asset']['path']
+        if path not in streams:
+            stream = probe(path)['video']
+            project_video(stream, film, shot['id'])
+            tags = color_tags(stream)
+            need(profile is None or profile == tags,
+                 f'{shot["id"]}: inconsistent color tags; normalize all shots first')
+            profile = tags
+            streams[path] = stream
+    return streams, profile
+
+
+def color_filter(stream):
+    # Restrict numeric scaling to full-range inputs; don't re-matrix limited YUV.
+    fmt = stream.get('pix_fmt', '')
+    full = stream.get('color_range') == 'pc' or fmt.startswith('yuvj')
+    if full:
+        matrix = stream.get('color_space')
+        convert = 'scale=in_range=pc:out_range=tv'
+        if matrix in SDR:
+            # FFmpeg scale uses bt601 for the shared 470BG/170M matrix.
+            matrix = 'bt709' if matrix == 'bt709' else 'bt601'
+            convert += f':in_color_matrix={matrix}:out_color_matrix={matrix}'
+        return convert + ',format=yuv420p'
+    return 'format=yuv420p'
+
+
+def encoder_color(tags):
+    # Set the frame properties *before* encoding; output flags alone can cause
+    # an implicit, incorrect second matrix conversion in recent FFmpeg builds.
+    fields = [f'{TAGS[k]}={v}' for k, v in tags.items()]
+    return ['-vf', ':'.join(['setparams=range=limited', *fields]), '-color_range', 'tv']
+
+
+def feed_shot(shot, root, film, stdin, streams):
     src = root / shot['asset']['path']
-    project_video(probe(src)['video'], film, shot['id'])
     start = shot.get('source_in', 0)
     length = shot['frames']
-    vf = f'trim=start_frame={start}:end_frame={start+length},format=yuv420p'
+    vf = f'trim=start_frame={start}:end_frame={start+length},' + color_filter(streams[src])
     args = [*decode_args(src), '-vf', vf, '-f', 'rawvideo', 'pipe:1']
     w, h = film['size']
     expected = w * h * 3 // 2 * length
@@ -164,6 +245,7 @@ def preview(film, root, target):
     w, h = film['size']
     need(min(w, h) <= 540 and max(w, h) <= 1280,
          'preview only: short edge <= 540, long edge <= 1280')
+    streams, tags = sources(film, root)
     with temporary_output(target, '.mp4') as tmp:
         args = [*FF, '-f', 'rawvideo', '-pix_fmt', 'yuv420p',
                 '-s', f'{w}x{h}', '-r', film['fps'], '-i', 'pipe:0']
@@ -171,12 +253,13 @@ def preview(film, root, target):
             track = str((root / film['audio']['path']).resolve())
             args.extend([*LOCAL, '-i', track, '-map', '0:v:0', '-map', '1:a:0',
                          '-c:a', 'aac', '-b:a', '160k'])
+        args.extend(encoder_color(tags))
         args.extend(['-map_metadata', '-1', '-c:v', 'libx264', '-threads', '2',
                      '-crf', '16', '-preset', 'fast', '-movflags', '+faststart', str(tmp)])
         with sp.Popen(args, stdin=sp.PIPE) as output:
             try:
                 for shot in film['shots']:
-                    feed_shot(shot, root, film, output.stdin)
+                    feed_shot(shot, root, film, output.stdin, streams)
                 output.stdin.close()
                 need(output.wait() == 0, 'preview encoder failed')
             except BaseException:
@@ -184,6 +267,9 @@ def preview(film, root, target):
                     output.kill()
                 raise
         report = audit(film, tmp)
+        encoded = probe(tmp)['video']
+        need(color_tags(encoded) == tags and encoded.get('color_range', 'tv') == 'tv',
+             'preview: color metadata changed in encoding')
     return dict(output=str(target), **report)
 
 
