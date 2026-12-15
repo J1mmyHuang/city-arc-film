@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "city": "汐屿 / Tidelock（虚构）",
+  "fps": "24",
+  "size": [960, 540],
+  "total_frames": 144,
+  "match_tolerance": 0.025,
+  "audio": {
+    "path": "media/tide.wav",
+    "rights": "original",
+    "source": "自制合成音轨，由 demo.py 生成",
+    "credit_required": false
+  },
+  "shots": [
+    {
+      "id": "rise",
+      "frames": 40,
+      "subject": "潮面上初升的日轮",
+      "local": "三重礁线与潮汐信标",
+      "evidence": "虚构潮港的原创几何示意，非实景记录",
+      "action": "太阳沿堤外升起，浪纹从右往左推",
+      "join": "open",
+      "reason": "以海上的时间开场。",
+      "entry": [
+        [0.2954, 0.55],
+        [0.5, 0.34],
+        [0.7046, 0.55]
+      ],
+      "exit": [
+        [0.2954, 0.44],
+        [0.5, 0.23],
+        [0.7046, 0.44]
+      ],
+      "asset": {
+        "path": "media/rise.mp4",
+        "rights": "original",
+        "source": "demo.py 的原创程序图形",
+        "credit_required": false
+      }
+    },
+    {
+      "id": "dial",
+      "frames": 48,
+      "subject": "搪瓷验潮仪的内圈",
+      "local": "潮位刻度、瓷面与铜针",
+      "evidence": "虚构潮港的原创几何示意，非实景记录",
+      "action": "指针划过刻度，细刻线在反光中显出",
+      "join": "match",
+      "reason": "日轮外缘对上仪表内缘，浪声落在指针经过正午时。",
+      "entry": [
+        [0.2954, 0.44],
+        [0.5, 0.23],
+        [0.7046, 0.44]
+      ],
+      "exit": [
+        [0.2954, 0.44],
+        [0.5, 0.23],
+        [0.7046, 0.44]
+      ],
+      "asset": {
+        "path": "media/dial.mp4",
+        "rights": "original",
+        "source": "demo.py 的原创程序图形",
+        "credit_required": false
+      }
+    },
+    {
+      "id": "gate",
+      "frames": 56,
+      "subject": "堤上闸孔的石拱内沿",
+      "local": "迎潮石砌闸门，孔内露出看潮的同一信标",
+      "evidence": "虚构潮港的原创几何示意，非实景记录",
+      "action": "镜头推入石闸，速度放缓，水纹仍在变",
+      "join": "match",
+      "reason": "上缘再次重合，表针方向交给海面反光。",
+      "entry": [
+        [0.2954, 0.44],
+        [0.5, 0.23],
+        [0.7046, 0.44]
+      ],
+      "exit": [
+        [0.2272, 0.38],
+        [0.5, 0.1],
+        [0.7728, 0.38]
+      ],
+      "asset": {
+        "path": "media/gate.mp4",
+        "rights": "original",
+        "source": "demo.py 的原创程序图形",
+        "credit_required": false
+      }
+    }
+  ]
+}

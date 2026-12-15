@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+work/
+scratch/
+media/
+rushes/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.blend
+*.blend1
+*.psd
+*.exr
+*.env
