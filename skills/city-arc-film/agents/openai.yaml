@@ -1,0 +1,4 @@
+interface:
+  display_name: "CityArcFilm · 城市圆弧"
+  short_description: "为城市文旅短片设计有地方辨识度的弧线转场，逐镜修订并验证低分辨率预览"
+  default_prompt: "用 $city-arc-film 为这座城市设计或修订圆弧短片，先给我低分辨率预览，并标明切点和待核实素材。"
